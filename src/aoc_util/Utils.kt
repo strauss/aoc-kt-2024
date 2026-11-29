@@ -17,6 +17,8 @@ fun readInput2024(name: String) = internalReadInput(name, 2024)
 
 fun readInput2025(name: String) = internalReadInput(name, 2025)
 
+fun readInput2026(name: String) = internalReadInput(name, 2026)
+
 fun <In, Out> solve(prefix: String, input: In, with: (In) -> Out): Out {
     val (result, duration) = measureTimedValue {
         with(input)
