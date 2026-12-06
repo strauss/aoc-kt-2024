@@ -4,5 +4,6 @@
 build
 /aoc/**/*.txt
 /aoc/**/*.dot
+/aoc/**/*.bin
 local.properties
 out/**/*.png

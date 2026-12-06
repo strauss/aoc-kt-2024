@@ -3,6 +3,12 @@ package aoc_util
 import de.dreamcube.hornet_queen.array.PrimitiveCharArray
 import de.dreamcube.hornet_queen.list.PrimitiveIntArrayList
 import de.dreamcube.hornet_queen.list.PrimitiveLongArrayList
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.ObjectInputStream
+import java.io.ObjectOutputStream
+import java.io.Serializable
 import java.math.BigInteger
 import java.security.MessageDigest
 import kotlin.io.path.Path
@@ -31,6 +37,37 @@ fun <In, Out> solve(prefix: String, input: In, with: (In) -> Out): Out {
  * Reads lines from the given input txt file.
  */
 private fun internalReadInput(name: String, year: Int) = Path("aoc/$year/$name.txt").readText().lines()
+
+fun <T : Serializable> cacheResult(name: String, year: Int, result: T): T {
+    File("aoc/$year/cache/").mkdirs()
+    val cacheFile = File("aoc/$year/cache/$name.bin")
+    val fos = FileOutputStream(cacheFile)
+    val oos = ObjectOutputStream(fos)
+    try {
+        oos.writeObject(result)
+    } finally {
+        oos.close()
+        fos.close()
+    }
+    return result
+}
+
+fun readResultFromCache(name: String, year: Int): Serializable? {
+    val cacheFile = File("aoc/$year/cache/$name.bin")
+    if (!cacheFile.exists()) {
+        return null
+    }
+    val fis = FileInputStream(cacheFile)
+    val ois = ObjectInputStream(fis)
+    try {
+        val result = ois.readObject()?.let { it as Serializable }
+        println("Read '$name' from cache.")
+        return result
+    } finally {
+        ois.close()
+        fis.close()
+    }
+}
 
 /**
  * Converts string to md5 hash.

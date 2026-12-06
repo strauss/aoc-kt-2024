@@ -116,7 +116,7 @@ class BitSetAdjacencyBasedGraph<V>(val directed: Boolean = false) : Iterable<V> 
             val adjacencies = vertex.adjacencies()
             while (adjacencies.hasNext()) {
                 val adjacency = adjacencies.next()
-                if (directed || adjacency.getId() > vertex.getId()) {
+                if (!directed || adjacency.getId() > vertex.getId()) {
                     edges.add(Edge(vertex, adjacency))
                 }
             }
