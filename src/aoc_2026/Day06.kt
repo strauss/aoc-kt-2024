@@ -5,7 +5,6 @@ import aoc_util.graph.BitSetAdjacencyBasedGraph
 import aoc_util.graph.Floyd
 import aoc_util.readInput2026
 import aoc_util.readResultFromCache
-import java.util.*
 import kotlin.time.measureTime
 
 fun main() {
@@ -19,122 +18,163 @@ fun main() {
 
     println()
 
-//    println(data.size)
+    println(data.size)
     val result1 = solve1(data, "Day06")
     println("Result 1: $result1")
     // Result is 625 for my input, but running it takes too long ... Floyd is O(n³) after all.
 
-    val (x, y) = solve2ForReal(data)
+    val (x, y) = doesDochWork(data, "Day06")
     println("Result 2: '$x,$y'")
 
 }
 
-fun solve2ForReal(
+private fun doesDochWork(
     graph: BitSetAdjacencyBasedGraph<Int>,
-    one: Pair<Int, Int> = 47 to 30,
-    two: Pair<Int, Int> = 29 to 59,
-    three: Pair<Int, Int> = 56 to 35,
+    name: String,
+    one: Position = Position(47, 30),
+    two: Position = Position(29, 59),
+    three: Position = Position(56, 35),
     query: Int = 2026
-): Pair<Int, Int> {
-    graph.run {
-        val positions: MutableMap<Int, Position> = HashMap()
-        val corners = vertexIterator().asSequence().filter { it.getDegree() == 2 }.toList()
+): Position = graph.run {
+    val positions: MutableMap<Int, Position> = LinkedHashMap()
+    val corners = vertexIterator().asSequence().filter { it.getDegree() == 2 }.toList()
+    val border = vertexIterator().asSequence().filter { it.getDegree() == 3 }.toList()
+    val inner = vertexIterator().asSequence().filter { it.getDegree() == 4 }.toList()
 
-        val start = corners[0]
-        val startPosition = Position(0, 0)
-        positions[start] = startPosition
+    println("Total size: $size")
+    println("Corners   : ${corners.size}")
+    println("Border    : ${border.size}")
+    println("Inner     : ${inner.size}")
+    println("Sum       : ${corners.size + border.size + inner.size}")
+    println()
+    val floydResult = getFloydResult(this, name)
+    val successors = floydResult.successors
 
-        val queue: Queue<State> = ArrayDeque()
-        val iter = start.adjacencies()
-
-        val east = iter.next()
-        val south = iter.next()
-
-        positions[east] = startPosition.getEast()
-        positions[south] = startPosition.getSouth()
-        queue.offer(State(start, east, south))
-
-        while (queue.isNotEmpty()) {
-            val (prev, east, south) = queue.poll()
-            val eastPosition = positions[east]!!
-            val southPosition = positions[south]!!
-
-            val ea = east.adjacencies().asSequence().toList()
-            val sa = south.adjacencies().asSequence().toList()
-            var common: Int? = null
-            var nextEast: Int? = null
-            for (v in ea) {
-                if (v in sa) {
-                    common = v
-                } else if (v !in positions) {
-                    nextEast = v
-                }
-            }
-            val actualCommon = common ?: error("No common position found!")
-            if (nextEast != null) {
-                positions[nextEast] = eastPosition.getEast()
-                queue.offer(State(east, nextEast, actualCommon))
-            }
-            var nextSouth: Int? = null
-            for (v in sa) {
-                if (v !in ea && v !in positions) {
-                    nextSouth = v
-                }
-            }
-            if (nextSouth != null) {
-                positions[nextSouth] = southPosition.getSouth()
-                queue.offer(State(south, actualCommon, nextSouth))
-            }
-
-            positions[actualCommon] = Position(southPosition.row, eastPosition.col)
+    fun cornersOnSameLine(c1: Int, c2: Int): Boolean {
+        var current = c1
+        var i = 0
+        while (current in border || current != c2) {
+            current = this[successors[current.getId()][c2.getId()]]!!
+            i += 1
         }
-        println("center is at ${positions[625]}")
-        println("one should be $one but it is ${positions[1]}")
-        println("two should be $two but it is ${positions[2]}")
-        println("three should be $three but it is ${positions[3]}")
-        val relevantPosition = positions[2026]
-        return Pair(relevantPosition?.row ?: -1, relevantPosition?.col ?: -1)
+        return i == 40
     }
-}
 
-private data class State(val pred: Int, val east: Int, val south: Int)
+    val corner0 = corners[0]
+    val corner1 = corners[1]
+    val corner2 = corners[2]
+    val corner3 = corners[3]
+    println("Corner connection 0 to 1 $corner0 - $corner1: ${cornersOnSameLine(corner0, corner1)}")
+    println("Corner connection 0 to 2 $corner0 - $corner2: ${cornersOnSameLine(corner0, corner2)}")
+    println("Corner connection 0 to 3 $corner0 - $corner3: ${cornersOnSameLine(corner0, corner3)}")
+    println("Corner connection 1 to 2 $corner1 - $corner2: ${cornersOnSameLine(corner1, corner2)}")
+    println("Corner connection 1 to 3 $corner1 - $corner3: ${cornersOnSameLine(corner1, corner3)}")
+    println("Corner connection 2 to 3 $corner2 - $corner3: ${cornersOnSameLine(corner2, corner3)}")
+
+    println()
+
+    fun borderLine(c1: Int, c2: Int): List<Int> {
+        val out = ArrayList<Int>()
+        var current = c1
+        while (current in border || current != c2) {
+            out.add(current)
+            current = this[successors[current.getId()][c2.getId()]]!!
+        }
+        out.add(c2)
+        return out
+    }
+
+    // we can go from 0 to 2 horizontally
+    // we can go from 0 to 3 vertically
+    // that implies we are going from 3 to 1 horizontally
+    // and from 2 to 1 vertically
+    // 0---2
+    // |   |
+    // 3---1
+    // if this does not work, we have to rotate or flip the corners
+    val start = corners[0]
+    val eastmost = corners[2]
+    val southmost = corners[3]
+    val southeastmost = corners[1]
+
+    // now we define the positions of the top border
+    val startPosition = Position(0, 0)
+    positions[start] = startPosition
+
+    // top-left to east
+    val eastmostId = eastmost.getId()
+    var currentColAtTop = start
+    while (true) {
+        val prevPos = positions[currentColAtTop]!!
+        if (currentColAtTop.getId() == eastmostId) {
+            break
+        }
+        currentColAtTop = this[successors[currentColAtTop.getId()][eastmostId]]!!
+        positions[currentColAtTop] = prevPos.getEast()
+    }
+
+    // second top-left to south (outer loop)
+    val southmostId = southmost.getId()
+    val southeastmostId = southeastmost.getId()
+    var currentRow = start //this[successors[start.getId()][southmostId]]!!
+    var currentTargetCol = eastmost //this[successors[eastmostId][southeastmostId]]!!
+//    positions[currentRow] = positions[start]!!.getSouth()
+//    positions[currentTargetCol] = positions[eastmost]!!.getSouth()
+    while (true) {
+        val prevRowPos = positions[currentRow]!!
+        if (currentRow.getId() == southmostId) {
+            break
+        }
+        currentRow = this[successors[currentRow.getId()][southmostId]]!!
+        positions[currentRow] = prevRowPos.getSouth()
+        // now we do the rest of the row column by column (inner loop)
+        var currentCol = currentRow
+        val prevTargetColPos = positions[currentTargetCol]!!
+        currentTargetCol = this[successors[currentTargetCol.getId()][southeastmostId]]!!
+        positions[currentTargetCol] = prevTargetColPos.getSouth()
+        while (true) {
+            val prevColPos = positions[currentCol]!!
+            if (currentCol.getId() == currentTargetCol.getId()) {
+                break
+            }
+            // the successors might not work here anymore ... but it's worth a try
+            currentCol = this[successors[currentCol.getId()][currentTargetCol.getId()]]!!
+            positions[currentCol] = prevColPos.getEast()
+        }
+    }
+
+    println()
+
+    println("center is at ${positions[625]}")
+    println("one should be $one but it is ${positions[1]} (${one.minus(positions[1]!!)})")
+    println("two should be $two but it is ${positions[2]} (${two.minus(positions[2]!!)})")
+    println("three should be $three but it is ${positions[3]} (${three.minus(positions[3]!!)}")
+
+    val relevantPosition = positions[query]
+
+    val delta = one.minus(positions[1]!!)
+
+
+    return Position(relevantPosition?.row ?: -1, relevantPosition?.col ?: -1) + delta
+}
 
 private data class Position(val row: Int, val col: Int) {
     fun getEast() = Position(row, col + 1)
     fun getSouth() = Position(row + 1, col)
+    fun getWest() = Position(row, col - 1)
+    fun getNorth() = Position(row - 1, col)
+    operator fun minus(otherPos: Position) = Position(row - otherPos.row, col - otherPos.col)
+    operator fun plus(otherPos: Position): Position = Position(row + otherPos.row, col + otherPos.col)
+
 }
 
 
-fun solve1(graph: BitSetAdjacencyBasedGraph<Int>, name: String): Int {
+private fun solve1(graph: BitSetAdjacencyBasedGraph<Int>, name: String): Int {
     val result = getFloydResult(graph, name)
     val biggestDistances = result.biggestDistances(graph)
     val smallestBiggest: Map.Entry<Int, Long> = biggestDistances.asSequence()
         .minBy { it.value }
     return smallestBiggest.key
-}
-
-fun solve2(
-    graph: BitSetAdjacencyBasedGraph<Int>,
-    name: String,
-    one: Pair<Int, Int> = 47 to 30,
-    two: Pair<Int, Int> = 29 to 59,
-    three: Pair<Int, Int> = 56 to 35,
-    query: Int = 2026
-): Pair<Int, Int> {
-    val result = getFloydResult(graph, name)
-
-    val knownPositions: MutableMap<Int, Pair<Int, Int>> = HashMap()
-    knownPositions[1] = one
-    knownPositions[2] = two
-    knownPositions[3] = three
-
-    graph.run {
-        val successors = result.successors
-
-    }
-
-
-    return knownPositions[query] ?: (-1 to -1)
 }
 
 private fun getFloydResult(graph: BitSetAdjacencyBasedGraph<Int>, name: String): Floyd.FloydResult {
