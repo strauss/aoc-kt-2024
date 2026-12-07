@@ -26,6 +26,21 @@ private fun analyze(data: InputData) {
 
 }
 
+private fun findX(data: InputData): Location? {
+    /*
+      Ideen:
+      - Alle Instruktionen zusammensuchen, die für X relevant sind
+      - Für alle unbekannten Variablen auf der dependsOn-Seite eine Umkehr-Operation entwickeln und die ursprüngliche dadurch ersetzen
+        - Bei Delta ist es einfach (Vorzeichen umdrehen und aufpassen, dass man es richtig herum macht)
+        - Bei Between ist es etwas kniffliger, da wir hier Ganzzahldivision haben. Vermutlich läuft es auf eine DeltaOp heraus ... am Besten "Delta zum anderen" bestimmen und umdrehen
+      - Eventuell die find-Methode in ein Objekt packen. Sobald eine Location gefunden wurde können alle Instruktionen dahin gelöscht werden
+      -
+    */
+    val (knownLocations, importedInstructions) = data
+
+    TODO()
+}
+
 private fun find(data: InputData, what: String = "SHOVEL"): Location? {
     val (knownLocations, importedInstructions) = data
 
@@ -94,8 +109,6 @@ private fun parseInput(input: List<String>): InputData {
     val absoluteLocations: MutableMap<String, Location> = LinkedHashMap()
     val operations: MutableList<AbstractOp> = ArrayList()
 
-    val duplicateInstructions: MutableList<AbstractOp> = ArrayList()
-
     for (line in input) {
         absoluteLocationRegex.matchEntire(line)?.let { matchResult ->
             val variable = matchResult.groups[1]?.value ?: error("Parsing error")
@@ -129,11 +142,19 @@ private class DeltaOp(variable: String, val other: String, val delta: Location) 
     override fun dependsOn(): List<String> {
         return listOf(other)
     }
+
+    override fun toString(): String {
+        return "delta  : $other->($delta)->$variable"
+    }
 }
 
 private class BetweenOp(variable: String, val alpha: String, val omega: String) : AbstractOp(variable) {
     override fun dependsOn(): List<String> {
         return listOf(alpha, omega)
+    }
+
+    override fun toString(): String {
+        return "between: $alpha--|$variable|--$omega"
     }
 }
 
