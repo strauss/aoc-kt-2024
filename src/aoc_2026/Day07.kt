@@ -12,19 +12,308 @@ fun main() {
 
     val input = readInput2026("Day07")
     val data = parseInput(input)
-    val result = find(data)
-    println("Result: $result")
-
-    analyze(data)
-
-//    val result2 = find(data, "X")
-//    println("Result 2: $result2")
-
+    val resolver = Resolver(data)
+    val aResult = resolver["SHOVEL"]
+    println("Result: $aResult")
+    val xResult = resolver["X"]
+    println("X: $xResult")
 }
 
-private fun analyze(data: InputData) {
+private class Resolver(data: InputData) {
 
+    private val locations: MutableMap<UUID, Location> = LinkedHashMap()
+    private val aliases: Map<String, UUID>
+
+    init {
+        val aliases: MutableMap<String, Set<String>> = preProcessAliases(data)
+        this.aliases = buildMap {
+            aliases.values.distinct().forEach { aliasSet ->
+                val id = UUID.randomUUID()
+                aliasSet.forEach { variable ->
+                    put(variable, id)
+                }
+            }
+        }
+
+        for ((variable, location) in data.knownLocations) {
+            locations[this.aliases[variable]!!] = location
+        }
+//        locations.putAll(data.knownLocations)
+
+        // classify instructions by "can be resolved" and "cannot be resolved
+        var remainingInstructions: List<AbstractOp> = data.instructions
+        remainingInstructions = applyResolvables(remainingInstructions)
+        var sizeBefore = remainingInstructions.size
+        while (true) {
+            remainingInstructions = modifyInstructions(remainingInstructions)
+            remainingInstructions = applyResolvables(remainingInstructions)
+            if (sizeBefore == remainingInstructions.size) {
+                break
+            }
+            sizeBefore = remainingInstructions.size
+        }
+
+        val remainingVariables: MutableSet<String> = LinkedHashSet()
+        remainingInstructions.forEach { op ->
+            remainingVariables.add(op.variable)
+            remainingVariables.addAll(op.dependsOn())
+        }
+
+        val setVariables = remainingVariables.filter { foundLocationFor(it) }
+
+        val instructionsWithSetVariables =
+            remainingInstructions.filter { it.variable in setVariables || it.dependsOn().any { it in setVariables } }
+
+        // Wahrscheinlich muss man die "between"-Dinger irgendwie zusammenkleben. Da ist mir aber nicht klar, wie das funktionieren soll :-(
+
+        println()
+
+    }
+
+    private fun foundLocationFor(variable: String) = aliases[variable]!! in locations
+
+    private fun getLocationFor(variable: String) = locations[aliases[variable]!!]
+
+    private fun setLocationFor(variable: String, loc: Location) {
+        locations[aliases[variable]!!] = loc
+    }
+
+    private fun preProcessAliases(data: InputData): MutableMap<String, Set<String>> {
+        val aliases: MutableMap<String, Set<String>> = LinkedHashMap()
+        // Alias-Ermittlung
+        // - alle Variablen und dependsOn sammeln und in die Alias-Map als Singleton-Set aufnehmen
+        // - mehrfach durch die BetweenOps gehen und Matches ermitteln. Die Alias-Sets ergänzen.
+        // - Wenn es keine neuen mehr gibt (zählen), abbrechen
+
+        data.instructions.asSequence().forEach {
+            val variable = it.variable
+            if (variable !in aliases) {
+                aliases[variable] = setOf(variable)
+            }
+            val dependsOn = it.dependsOn()
+            dependsOn.forEach { d ->
+                if (d !in aliases) {
+                    aliases[d] = setOf(d)
+                }
+            }
+        }
+
+        val betweenOps: List<BetweenOp> = data.instructions.asSequence()
+            .filter { it is BetweenOp }
+            .map { it as BetweenOp }
+            .toList()
+
+        fun aliasesMatch(v1: String, v2: String) = aliases[v1]!! == aliases[v2]!!
+
+        fun unite(v1: String, v2: String) {
+            val newSet = aliases[v1]!!.union(aliases[v2]!!)
+            aliases[v1] = newSet
+            aliases[v2] = newSet
+        }
+
+        var runs = 0
+        while (true) {
+            var hits = 0
+            for (op in betweenOps) {
+                for (otherOp in betweenOps) {
+                    if (aliasesMatch(op.variable, otherOp.variable)) {
+                        if (aliasesMatch(op.alpha, otherOp.alpha) && !aliasesMatch(op.omega, otherOp.omega)) {
+                            unite(op.omega, otherOp.omega)
+                            hits += 1
+                        } else if (aliasesMatch(op.alpha, otherOp.omega) && !aliasesMatch(op.omega, otherOp.alpha)) {
+                            unite(op.omega, otherOp.alpha)
+                            hits += 1
+                        } else if (aliasesMatch(op.omega, otherOp.alpha) && !aliasesMatch(op.alpha, otherOp.omega)) {
+                            unite(op.alpha, otherOp.omega)
+                            hits += 1
+                        } else if (aliasesMatch(op.omega, otherOp.omega) && !aliasesMatch(op.alpha, otherOp.alpha)) {
+                            unite(op.alpha, otherOp.alpha)
+                            hits += 1
+                        }
+                    }
+                }
+            }
+            runs += 1
+            if (hits == 0) {
+                break
+            }
+        }
+        return aliases
+    }
+
+    private fun modifyInstructions(instructions: List<AbstractOp>): List<AbstractOp> {
+        val out = ArrayList<AbstractOp>()
+
+        val actualInstructions = condenseBetweenOps(instructions)
+
+        for (operation in actualInstructions) {
+            if (operation is DeltaOp && foundLocationFor(operation.variable) && !foundLocationFor(operation.other)) {
+                // invert delta operation
+                val invertedOperation = DeltaOp(operation.other, operation.variable, operation.delta.invert())
+                out.add(invertedOperation)
+            } else if (operation is BetweenOp && foundLocationFor(operation.variable)) {
+                val variableLocation: Location = getLocationFor(operation.variable)!!
+                if (!foundLocationFor(operation.alpha) && foundLocationFor(operation.omega)) {
+                    val omegaLocation: Location = getLocationFor(operation.omega)!!
+                    // omega to variable is the same as variable to alpha because variable is in the middle of both
+                    val delta =
+                        Location(omegaLocation.row - variableLocation.row, omegaLocation.col - variableLocation.col)
+                    val deltaOperation = DeltaOp(operation.alpha, operation.variable, delta)
+                    out.add(deltaOperation)
+                } else if (!foundLocationFor(operation.omega) && foundLocationFor(operation.alpha)) {
+                    val alphaLocation: Location = getLocationFor(operation.alpha)!!
+                    // alpha to variable is the same as variable to omega because variable is in the middle of both
+                    val delta =
+                        Location(alphaLocation.row - variableLocation.row, alphaLocation.col - variableLocation.col)
+                    val deltaOperation = DeltaOp(operation.omega, operation.variable, delta)
+                    out.add(deltaOperation)
+                } else {
+                    // if we cannot modify it (yet), we keep it as it is
+                    out.add(operation)
+                }
+            } else {
+                // if we cannot modify it (yet), we keep it as it is
+                out.add(operation)
+            }
+        }
+
+        return out
+    }
+
+    private fun condenseBetweenOps(instructions: List<AbstractOp>): List<AbstractOp> {
+        val out = ArrayList<AbstractOp>()
+
+        val completelyUnknownBetweenOps = ArrayList<BetweenOp>()
+        val variableKnownBetweenOps = ArrayList<BetweenOp>()
+
+        for (operation in instructions) {
+            if (operation is BetweenOp) {
+                if (!foundLocationFor(operation.alpha) && !foundLocationFor(operation.omega)) {
+                    if (foundLocationFor(operation.variable)) {
+                        variableKnownBetweenOps.add(operation)
+                    } else {
+                        completelyUnknownBetweenOps.add(operation)
+                    }
+                }
+            }
+            out.add(operation)
+        }
+
+        for (vOp in variableKnownBetweenOps) {
+            val vLocation = getLocationFor(vOp.variable)!!
+            val vDependsOn = vOp.dependsOn().toSet()
+            for (cOp in completelyUnknownBetweenOps) {
+                if (vDependsOn.containsAll(cOp.dependsOn())) {
+                    // we resolve the cOp's variable
+                    setLocationFor(cOp.variable, vLocation)
+                }
+            }
+        }
+
+        return out
+    }
+
+    private fun applyResolvables(instructions: List<AbstractOp>): List<AbstractOp> {
+        var remainingInstructions: List<AbstractOp> = instructions
+        var remainingAmountBefore = remainingInstructions.size
+
+        fun resolveSingle(operation: AbstractOp) {
+            if (operation is DeltaOp) {
+                val deltaLocation = getLocationFor(operation.other) ?: error("Location not found")
+                val searchForLocation = deltaLocation + operation.delta
+                setLocationFor(operation.variable, searchForLocation)
+            } else if (operation is BetweenOp) {
+                val firstLocation = getLocationFor(operation.alpha) ?: error("Location not found")
+                val secondLocation = getLocationFor(operation.omega) ?: error("Location not found")
+                val searchForLocation = firstLocation.between(secondLocation)
+                setLocationFor(operation.variable, searchForLocation)
+            }
+        }
+
+        while (true) {
+            val (resolvable, unresovable) = separateInstructions(remainingInstructions)
+            if (unresovable.size == remainingAmountBefore) {
+                break
+            }
+            resolvable.forEach { operation -> resolveSingle(operation) }
+            remainingInstructions = unresovable
+            remainingAmountBefore = remainingInstructions.size
+        }
+        return remainingInstructions
+    }
+
+    private fun separateInstructions(instructions: List<AbstractOp>): Pair<List<AbstractOp>, List<AbstractOp>> {
+        val resolvable = ArrayList<AbstractOp>()
+        val unresolvable = ArrayList<AbstractOp>()
+
+        for (instruction in instructions) {
+            if (instruction.dependsOn().all { foundLocationFor(it) }) {
+                resolvable.add(instruction)
+            } else {
+                unresolvable.add(instruction)
+            }
+        }
+
+        return Pair(resolvable, unresolvable)
+    }
+
+    operator fun get(what: String) = locations[aliases[what]]
+
+//    fun resolve(what: String): Location? {
+//
+//        val stack: Deque<String> = ArrayDeque()
+//        stack.push(what)
+//
+//        // resolve loop
+//        while (stack.isNotEmpty()) {
+//            val searchFor = stack.peek()
+//            val found = locations[searchFor]
+//            if (found != null) {
+//                stack.pop()
+//            } else {
+//                val instruction: AbstractOp = instructions[searchFor] ?: error("Instructions not found")
+//                val dependsOn = instruction.dependsOn()
+//                var compute = true
+//                for (other in dependsOn) {
+//                    if (other !in locations) {
+//                        compute = false
+//                        stack.push(other)
+//                    }
+//                }
+//                if (compute) {
+//                    when (instruction) {
+//                        is DeltaOp -> {
+//                            val deltaLocation = locations[dependsOn[0]] ?: error("Location not found")
+//                            val searchForLocation = deltaLocation + instruction.delta
+//                            locations[searchFor] = searchForLocation
+//                            instructions.remove(searchFor)
+//                            stack.pop()
+//                        }
+//
+//                        is BetweenOp -> {
+//                            val firstLocation = locations[dependsOn[0]] ?: error("Location not found")
+//                            val secondLocation = locations[dependsOn[1]] ?: error("Location not found")
+//                            val searchForLocation = firstLocation.between(secondLocation)
+//                            locations[searchFor] = searchForLocation
+//                            instructions.remove(searchFor)
+//                            stack.pop()
+//                        }
+//
+//                        else -> {
+//                            error("Instruction not found")
+//                        }
+//                    }
+//                }
+//            }
+//        }
+//        return locations[what]
+//    }
 }
+
+private data class InputData(
+    val knownLocations: Map<String, Location>,
+    val instructions: List<AbstractOp>
+)
 
 private fun findX(data: InputData): Location? {
     /*
@@ -96,11 +385,6 @@ private fun find(data: InputData, what: String = "SHOVEL"): Location? {
     return locations[what]
 }
 
-private data class InputData(
-    val knownLocations: Map<String, Location>,
-    val instructions: List<AbstractOp>
-)
-
 private fun parseInput(input: List<String>): InputData {
     val absoluteLocationRegex = "([A-Z]+) is at ([0-9]+),([0-9]+)".toRegex()
     val deltaLocationRegex = "([A-Z]+) is ([+-][-0-9]+),([+-][-0-9]+) from ([A-Z]+)".toRegex()
@@ -144,7 +428,7 @@ private class DeltaOp(variable: String, val other: String, val delta: Location) 
     }
 
     override fun toString(): String {
-        return "delta  : $other->($delta)->$variable"
+        return "delta  : $other->($delta)->|$variable|"
     }
 }
 
@@ -161,6 +445,7 @@ private class BetweenOp(variable: String, val alpha: String, val omega: String) 
 private data class Location(val row: Int, val col: Int) {
     operator fun plus(other: Location) = Location(row + other.row, col + other.col)
     fun between(other: Location) = Location((row + other.row) / 2, (col + other.col) / 2)
+    fun invert(): Location = Location(-row, -col)
     override fun toString(): String {
         return "$row,$col"
     }
