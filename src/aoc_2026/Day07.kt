@@ -1,5 +1,6 @@
 package aoc_2026
 
+import aoc_util.graph.BitSetAdjacencyBasedGraph
 import aoc_util.readInput2026
 import java.util.*
 
@@ -15,14 +16,41 @@ fun main() {
     val resolver = Resolver(data)
     val aResult = resolver["SHOVEL"]
     println("Result: $aResult")
+
+//    resolver.analyze()
+    val relevantInstructions = resolver.instructionsFor("X")
+    val graph = resolver.createGraph(relevantInstructions)
+
+    graph.run {
+        vertexIterator().forEach { v ->
+            if (v.variableOf.size > 1) {
+                println(v)
+            }
+        }
+    }
+
     val xResult = resolver["X"]
     println("X: $xResult")
+}
+
+private class Node(
+    val aliases: Set<String>,
+    val alphaOf: MutableSet<BetweenOp> = HashSet(),
+    val omegaOf: MutableSet<BetweenOp> = HashSet(),
+    val variableOf: MutableSet<BetweenOp> = HashSet(),
+    var loc: Location? = null
+) {
+    override fun toString(): String {
+        return "Node(aliases=$aliases, alphaOf=$alphaOf, omegaOf=$omegaOf, variableOf=$variableOf, loc=$loc)"
+    }
 }
 
 private class Resolver(data: InputData) {
 
     private val locations: MutableMap<UUID, Location> = LinkedHashMap()
     private val aliases: Map<String, UUID>
+    private val reverseAliases: Map<UUID, Set<String>>
+    private val remainingInstructions: List<AbstractOp>
 
     init {
         val aliases: MutableMap<String, Set<String>> = preProcessAliases(data)
@@ -35,13 +63,22 @@ private class Resolver(data: InputData) {
             }
         }
 
-        for ((variable, location) in data.knownLocations) {
-            locations[this.aliases[variable]!!] = location
+        reverseAliases = buildMap {
+            this@Resolver.aliases.entries.forEach { (key, value) ->
+                put(value, aliases[key]!!)
+            }
         }
-//        locations.putAll(data.knownLocations)
+
+        for ((variable, location) in data.knownLocations) {
+            setLocationFor(variable, location)
+        }
 
         // classify instructions by "can be resolved" and "cannot be resolved
         var remainingInstructions: List<AbstractOp> = data.instructions
+
+        remainingInstructions = eliminateEquivalent(remainingInstructions)
+
+
         remainingInstructions = applyResolvables(remainingInstructions)
         var sizeBefore = remainingInstructions.size
         while (true) {
@@ -53,6 +90,136 @@ private class Resolver(data: InputData) {
             sizeBefore = remainingInstructions.size
         }
 
+        this.remainingInstructions = remainingInstructions
+
+    }
+
+    fun eliminateEquivalent(instructions: List<AbstractOp>): List<AbstractOp> {
+        val deltas = ArrayList<DeltaOp>()
+        val distinctBetweens = ArrayList<BetweenOp>()
+
+        fun isEquivalent(o1: BetweenOp, o2: BetweenOp): Boolean {
+            if (aliases[o1.variable] != aliases[o2.variable]) {
+                return false
+            }
+            return (aliases[o1.alpha] == aliases[o2.alpha] && aliases[o1.omega] == aliases[o2.omega]) ||
+                    (aliases[o1.alpha] == aliases[o2.omega] && aliases[o1.omega] == aliases[o2.alpha])
+        }
+
+        fun isDistinct(op: BetweenOp): Boolean {
+            for (otherOp in distinctBetweens) {
+                if (isEquivalent(op, otherOp)) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        for (op in instructions) {
+            if (op is DeltaOp) {
+                deltas.add(op)
+            } else if (op is BetweenOp && isDistinct(op)) {
+                distinctBetweens.add(op)
+            }
+        }
+        return deltas + distinctBetweens
+    }
+
+    fun createGraph(instructions: Set<AbstractOp>): BitSetAdjacencyBasedGraph<Node> {
+        val graph = BitSetAdjacencyBasedGraph<Node>()
+
+        graph.run {
+            val idToNodeMap: MutableMap<UUID, Node> = LinkedHashMap()
+
+            for (op in instructions) {
+                if (op is BetweenOp) {
+                    val variable = op.variable
+                    val vId = aliases[variable]!!
+                    val vNode = idToNodeMap.computeIfAbsent(vId) {
+                        val vNode = Node(reverseAliases[vId]!!)
+                        vNode.loc = getLocationFor(variable)
+                        graph.introduceVertex(vNode)
+                        vNode
+                    }
+                    vNode.variableOf.add(op)
+
+                    val alpha = op.alpha
+                    val aId = aliases[alpha]!!
+                    val aNode = idToNodeMap.computeIfAbsent(aId) {
+                        val aNode = Node(reverseAliases[aId]!!)
+                        aNode.loc = getLocationFor(alpha)
+                        graph.introduceVertex(aNode)
+                        aNode
+                    }
+                    aNode.alphaOf.add(op)
+
+                    val omega = op.omega
+                    val oId = aliases[omega]!!
+                    val oNode = idToNodeMap.computeIfAbsent(oId) {
+                        val oNode = Node(reverseAliases[oId]!!)
+                        oNode.loc = getLocationFor(omega)
+                        graph.introduceVertex(oNode)
+                        oNode
+                    }
+                    oNode.omegaOf.add(op)
+
+                    vNode.connect(aNode)
+                    vNode.connect(oNode)
+                }
+            }
+            println()
+        }
+        return graph
+    }
+
+    fun instructionsFor(variable: String = "X"): Set<AbstractOp> {
+        val idToInstructions: MutableMap<UUID, MutableSet<AbstractOp>> = LinkedHashMap()
+        fun addToMap(variable: String, op: AbstractOp) {
+            val id = aliases[variable]!!
+            val set = idToInstructions.computeIfAbsent(id) { HashSet() }
+            set.add(op)
+        }
+        for (op in remainingInstructions) {
+            addToMap(op.variable, op)
+            for (variable in op.dependsOn()) {
+                addToMap(variable, op)
+            }
+        }
+
+        // the search
+        val result = LinkedHashSet<AbstractOp>()
+
+        val buffer: Queue<String> = ArrayDeque()
+        val idMarker = HashSet<UUID>()
+        buffer.offer(variable)
+        idMarker.add(aliases[variable]!!)
+
+        fun handleVariable(variable: String) {
+            val id = aliases[variable]!!
+            if (id !in idMarker) {
+                buffer.offer(variable)
+                idMarker.add(id)
+            }
+        }
+
+        while (buffer.isNotEmpty()) {
+            val current = buffer.poll()
+            val currentId = aliases[current]!!
+            val ins = idToInstructions[currentId]
+            if (ins.isNullOrEmpty()) {
+                continue
+            }
+            for (op in ins) {
+                result.add(op)
+                handleVariable(op.variable)
+                op.dependsOn().forEach { handleVariable(it) }
+            }
+        }
+
+        return result
+    }
+
+    fun analyze() {
         val remainingVariables: MutableSet<String> = LinkedHashSet()
         remainingInstructions.forEach { op ->
             remainingVariables.add(op.variable)
@@ -61,22 +228,40 @@ private class Resolver(data: InputData) {
 
         val setVariables = remainingVariables.filter { foundLocationFor(it) }
 
-        val instructionsWithSetVariables =
-            remainingInstructions.filter { it.variable in setVariables || it.dependsOn().any { it in setVariables } }
+        val instructionsWithSetVariable: List<BetweenOp> =
+            remainingInstructions.asSequence()
+                .filter { it is BetweenOp && it.variable in setVariables || it.dependsOn().any { it in setVariables } }
+                .map { it as BetweenOp }
+                .toList()
+
+        for (op in instructionsWithSetVariable) {
+            val alphaLocation = getLocationFor(op.alpha)
+            val omegaLocation = getLocationFor(op.omega)
+            val variableLocation = getLocationFor(op.variable)
+            println(
+                "${alphaLocation ?: getAllAliasesOf(op.alpha)}--${variableLocation ?: getAllAliasesOf(op.variable)}--${
+                    omegaLocation ?: getAllAliasesOf(
+                        op.omega
+                    )
+                }"
+            )
+        }
 
         // Wahrscheinlich muss man die "between"-Dinger irgendwie zusammenkleben. Da ist mir aber nicht klar, wie das funktionieren soll :-(
 
-        println()
 
+        println()
     }
 
     private fun foundLocationFor(variable: String) = aliases[variable]!! in locations
 
-    private fun getLocationFor(variable: String) = locations[aliases[variable]!!]
+    fun getLocationFor(variable: String) = locations[aliases[variable]!!]
 
-    private fun setLocationFor(variable: String, loc: Location) {
+    fun setLocationFor(variable: String, loc: Location) {
         locations[aliases[variable]!!] = loc
     }
+
+    private fun getAllAliasesOf(variable: String): Set<String>? = aliases[variable]?.let { reverseAliases[it] }
 
     private fun preProcessAliases(data: InputData): MutableMap<String, Set<String>> {
         val aliases: MutableMap<String, Set<String>> = LinkedHashMap()
@@ -447,6 +632,6 @@ private data class Location(val row: Int, val col: Int) {
     fun between(other: Location) = Location((row + other.row) / 2, (col + other.col) / 2)
     fun invert(): Location = Location(-row, -col)
     override fun toString(): String {
-        return "$row,$col"
+        return "($row,$col)"
     }
 }
