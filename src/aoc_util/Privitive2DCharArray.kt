@@ -52,6 +52,11 @@ class Primitive2DCharArray(val height: Int, val width: Int) {
     }
 
     /**
+     * Checks if the given coordinates are within this array's bounds.
+     */
+    fun inBounds(row: Int, col: Int): Boolean = row in 0..<height && col in 0..<width
+
+    /**
      * Iterates all elements row by row from left to right. Falls back to the internal 1D-Array for this.
      */
     operator fun iterator() = internalArray.iterator()
