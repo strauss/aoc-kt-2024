@@ -370,6 +370,11 @@ private class Resolver(data: InputData) {
 
         val completelyUnknownBetweenOps = ArrayList<BetweenOp>()
         val variableKnownBetweenOps = ArrayList<BetweenOp>()
+        val betweenOps = ArrayList<BetweenOp>()
+
+        // TODO: search for delta ops that cover one side of between ops, invert it and put it at the other side
+        // TODO: define "equivalence" for delta op for avoiding logical duplicates
+        val deltaOps = ArrayList<DeltaOp>()
 
         for (operation in instructions) {
             if (operation is BetweenOp) {
@@ -380,6 +385,9 @@ private class Resolver(data: InputData) {
                         completelyUnknownBetweenOps.add(operation)
                     }
                 }
+                betweenOps.add(operation)
+            } else if (operation is DeltaOp) {
+                deltaOps.add(operation)
             }
             out.add(operation)
         }
