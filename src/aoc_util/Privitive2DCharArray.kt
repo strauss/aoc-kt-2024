@@ -1,6 +1,7 @@
 package aoc_util
 
 import de.dreamcube.hornet_queen.array.PrimitiveCharArray
+import java.security.MessageDigest
 
 /**
  * Convenience class for representing 2D-Char-Arrays. Wraps around a [PrimitiveMultiDimArray], which in turn wraps
@@ -142,5 +143,15 @@ class Primitive2DCharArray(val height: Int, val width: Int) {
             append('\n')
             append(getRow(row))
         }
+    }
+
+    fun getMd5(): String {
+
+        val md = MessageDigest.getInstance("MD5")
+        for (r in 0..<height) {
+            val row = getRow(r).toByteArray()
+            md.update(row)
+        }
+        return md.digest().joinToString(separator = "") { byte -> "%02x".format(byte) }
     }
 }
