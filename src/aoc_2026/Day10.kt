@@ -19,7 +19,7 @@ fun main() {
 private fun evaluate(mazes: List<Primitive2DCharArray>): Long {
     var result = 1L
     mazes.forEach { maze ->
-        result *= evaluateSingle(maze)
+        result *= evaluateSingleFirst(maze)
     }
     return result
 }
@@ -29,7 +29,42 @@ private const val wall = '#'
 private const val rob = '@'
 private const val sh = 'S'
 
-private fun evaluateSingle(maze: Primitive2DCharArray): Long {
+private fun evaluateSingleSecond(maze: Primitive2DCharArray): Long {
+    // Idea:
+    // - Determine the cost function for each robot
+    // - Determine each step eagerly -> "Minimum total cost reduction for all robots"
+    // - Maybe we need tie breakers (minimum single cost, minimum average/medium cost ... whatever)
+    // - Maybe we need a little bit of backtracking
+    // - Search-State: Position of all bots | How did we get there (list of moves ... the length is also the cost so far)
+    // - state transition function: next possible moves
+    // -> A star is rising :-D (heuristic: highest single cost)
+    TODO()
+}
+
+private fun evaluateSingleFirst(maze: Primitive2DCharArray): Long {
+    val (shelters, robots) = extractSheltersAndRobots(maze)
+
+    val sheltersToCostFunction: Map<MPos, Map<MPos, Int>> = searchFromAllShelters(shelters, maze)
+
+    val robotResults = HashMap<MPos, List<Int?>>()
+    for (robot in robots) {
+        val currentList = ArrayList<Int?>()
+        for (shelter in shelters) {
+            currentList.add(sheltersToCostFunction[shelter]!![robot])
+        }
+        robotResults[robot] = currentList
+    }
+
+    // simplification for part 1
+    var result = 0L
+    for (robot in robots) {
+        result += robotResults[robot]!!.filterNotNull().min().toLong()
+    }
+
+    return result
+}
+
+private fun extractSheltersAndRobots(maze: Primitive2DCharArray): Pair<List<MPos>, List<MPos>> {
     val shelters = ArrayList<MPos>()
     val robots = ArrayList<MPos>()
     for (row in 0..<maze.height) {
@@ -42,6 +77,13 @@ private fun evaluateSingle(maze: Primitive2DCharArray): Long {
             }
         }
     }
+    return Pair(shelters, robots)
+}
+
+private fun searchFromAllShelters(
+    shelters: List<MPos>,
+    maze: Primitive2DCharArray
+): Map<MPos, Map<MPos, Int>> {
     val results = HashMap<MPos, Map<MPos, Int>>()
     for (shelter in shelters) {
         val q: Queue<MPos> = ArrayDeque()
@@ -64,23 +106,7 @@ private fun evaluateSingle(maze: Primitive2DCharArray): Long {
         }
         results[shelter] = c
     }
-
-    val robotResults = HashMap<MPos, List<Int?>>()
-    for (robot in robots) {
-        val currentList = ArrayList<Int?>()
-        for (shelter in shelters) {
-            currentList.add(results[shelter]!![robot])
-        }
-        robotResults[robot] = currentList
-    }
-
-    // simplification for part 1
-    var result = 0L
-    for (robot in robots) {
-        result += robotResults[robot]!!.filterNotNull().min().toLong()
-    }
-
-    return result
+    return results
 }
 
 private data class MPos(val row: Int, val col: Int) {
