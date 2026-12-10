@@ -72,12 +72,12 @@ private fun fullRepair(brokenBoard: Mainboard): Mainboard? {
         }
 
         nextBoard.applyFollowUp(followUp)
-        val navigator = nextBoard.getNavigator()
-        if (navigator.repaired()) {
+
+        if (nextBoard.isRepaired()) {
             // yeah, we made it!
             return nextBoard
         }
-
+        val navigator = nextBoard.getNavigator()
         if (navigator.detectCircle()) {
             continue
         }
