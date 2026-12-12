@@ -109,7 +109,7 @@ private fun searchFromAllShelters(
     return results
 }
 
-private data class MPos(val row: Int, val col: Int) {
+data class MPos(val row: Int, val col: Int) {
     val north
         get() = MPos(row - 1, col)
     val east
